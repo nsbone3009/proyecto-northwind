@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Northwind distribuido</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; background: #f4f7fb; color: #1b2a41; }
+  h1 { margin-top: 0; }
+  .barra { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+  button, input { font: inherit; padding: .45rem .8rem; border-radius: 6px; border: 1px solid #9fb3cc; }
+  button { background: #1f4e8c; color: #fff; border: none; cursor: pointer; }
+  button.secundario { background: #fff; color: #1f4e8c; border: 1px solid #1f4e8c; }
+  input { width: 5rem; }
+  #info { margin: 1rem 0; font-size: 1.05rem; }
+  .origen { padding: .2rem .6rem; border-radius: 999px; color: #fff; font-weight: 600; }
+  .redis { background: #c62828; } .postgresql { background: #2e7d32; } .error { background: #555; }
+  table { border-collapse: collapse; background: #fff; width: 100%; font-size: .9rem; }
+  th, td { border: 1px solid #d5deea; padding: .35rem .5rem; text-align: left; }
+  th { background: #e3ebf6; }
+</style>
+</head>
+<body>
+<h1>Northwind · Microservicio + Redis + PostgreSQL</h1>
+
+<div class="barra">
+  <button onclick="cargar('/proveedores')">Proveedores</button>
+  Proveedor <input id="prov" type="number" value="1" min="1">
+  <button onclick="cargar('/proveedores/' + prov.value + '/productos')">Productos del proveedor</button>
+  Producto <input id="prod" type="number" value="1" min="1">
+  <button onclick="cargar('/productos/' + prod.value + '/compras')">Compras del producto</button>
+  <button onclick="cargar('/reportes/compras-por-proveedor')">Compras por proveedor</button>
+  <button class="secundario" onclick="vaciar()">Vaciar caché</button>
+  <a href="/docs">Swagger</a>
+</div>
+
+<div id="info">Elige una consulta. La 1ª vez sale de <b>PostgreSQL</b>; si repites antes de que expire, sale de <b>Redis</b>.</div>
+<div id="tabla"></div>
+
+<script>
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function cargar(url) {
+  info.textContent = 'Consultando…';
+  const r = await fetch(url);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { info.innerHTML = '<span class="origen error">❌ ' + esc(j.detail ?? 'Error ' + r.status) + '</span>'; tabla.innerHTML = ''; return; }
+  const clase = j.origen.startsWith('redis') ? 'redis' : 'postgresql';
+  info.innerHTML = `<code>GET ${esc(url)}</code> → <span class="origen ${clase}">${esc(j.origen)}</span>
+                    en <b>${j.tiempo_ms} ms</b> · ${j.total} filas`;
+  if (!j.datos.length) { tabla.innerHTML = '<p>Sin resultados.</p>'; return; }
+  const cols = Object.keys(j.datos[0]);
+  tabla.innerHTML = '<table><tr>' + cols.map(c => `<th>${esc(c)}</th>`).join('') + '</tr>' +
+    j.datos.map(f => '<tr>' + cols.map(c => `<td>${esc(f[c])}</td>`).join('') + '</tr>').join('') + '</table>';
+}
+
+async function vaciar() {
+  const r = await fetch('/cache', { method: 'DELETE' });
+  const j = await r.json().catch(() => ({}));
+  info.textContent = j.mensaje ?? ('❌ ' + (j.detail ?? 'Error al vaciar la caché'));
+  tabla.innerHTML = '';
+}
+</script>
+</body>
+</html>
